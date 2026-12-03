@@ -1,15 +1,12 @@
-from doi_soat import (
-    add_tx,
-    benchmark,
-    format_vnd,
-    make_books,
-    reconcile_v1,
-    reconcile_v2,
-    summarize_book,
-)
+"""Chương trình menu dòng lệnh đối soát VNPAY. Chạy: python main.py"""
+from doi_soat import make_books, money, add_tx, summary, reconcile_v1, reconcile_v2, benchmark
+
+SIZES = (1000, 2000, 4000)
 
 
-def print_main_menu() -> None:
+def show_menu():
+    """Có sẵn. In menu chính."""
+    print()
     print("===== VNPAY - ĐỐI SOÁT CUỐI NGÀY =====")
     print("1. Xem tóm tắt hai sổ")
     print("2. Thêm giao dịch")
@@ -18,97 +15,90 @@ def print_main_menu() -> None:
     print("5. Thoát")
 
 
-def format_reconcile_output(
-    only_system: list[str],
-    only_bank: list[str],
-    mismatched: list[tuple[str, int, int]],
-) -> list[str]:
-    sys_str = ", ".join(only_system) if only_system else "(không có)"
-    bank_str = ", ".join(only_bank) if only_bank else "(không có)"
+def print_result(result):
+    """In ba nhóm kết quả đối soát; nhóm rỗng in "(không có)"."""
+    only_system, only_bank, mismatched = result
+    print("Chỉ có ở hệ thống: " + (", ".join(only_system) if only_system else "(không có)"))
+    print("Chỉ có ở ngân hàng: " + (", ".join(only_bank) if only_bank else "(không có)"))
     if mismatched:
-        mismatch_parts = [
-            f"{code} hệ thống {format_vnd(sys_amt)}, ngân hàng {format_vnd(bank_amt)}"
-            for code, sys_amt, bank_amt in mismatched
-        ]
-        mismatch_str = "; ".join(mismatch_parts)
+        parts = [f"{code} hệ thống {money(system_amount)}, ngân hàng {money(bank_amount)}"
+                 for code, system_amount, bank_amount in mismatched]
+        print("Lệch số tiền: " + "; ".join(parts))
     else:
-        mismatch_str = "(không có)"
-
-    return [
-        f"Chỉ có ở hệ thống: {sys_str}",
-        f"Chỉ có ở ngân hàng: {bank_str}",
-        f"Lệch số tiền: {mismatch_str}",
-    ]
+        print("Lệch số tiền: (không có)")
 
 
-def format_benchmark_rows(rows: list[tuple[int, float, float]]) -> list[str]:
-    lines = ["n | giải pháp 1 (ms) | giải pháp 2 (ms)"]
-    prev_t1: float | None = None
-    prev_t2: float | None = None
-    for n, t1, t2 in rows:
-        if prev_t1 is None or prev_t2 is None:
-            col1 = f"{t1:.1f}"
-            col2 = f"{t2:.1f}"
-        else:
-            r1 = (t1 / prev_t1) if prev_t1 > 0 else 0.0
-            r2 = (t2 / prev_t2) if prev_t2 > 0 else 0.0
-            col1 = f"{t1:.1f} (x{r1:.1f})"
-            col2 = f"{t2:.1f} (x{r2:.1f})"
-        lines.append(f"{n} | {col1} | {col2}")
-        prev_t1, prev_t2 = t1, t2
-    return lines
+def add_menu(system, bank):
+    """Chức năng 2, menu phụ: 1 sổ hệ thống, 2 sao kê ngân hàng; hỏi mã và số tiền."""
+    print("1. Sổ hệ thống  2. Sao kê ngân hàng")
+    choice = input("Chọn sổ: ").strip()
+    if choice not in ("1", "2"):
+        print("Lựa chọn không hợp lệ.")
+        return
+    book = system if choice == "1" else bank
+    code_text = input("Mã giao dịch: ")
+    amount_text = input("Số tiền: ")
+    try:
+        code, amount = add_tx(book, code_text, amount_text)
+    except ValueError as error:
+        print(f"Lỗi: {error}")
+        return
+    print(f"Đã thêm {code} {money(amount)}. Sổ có {len(book)} giao dịch.")
 
 
-def run_cli() -> None:
-    system_book, bank_book = make_books()
+def reconcile_menu(system, bank):
+    """Chức năng 3, menu phụ: chọn giải pháp 1 hoặc 2 rồi in kết quả."""
+    print("1. Giải pháp 1  2. Giải pháp 2")
+    choice = input("Chọn giải pháp: ").strip()
+    if choice == "1":
+        print_result(reconcile_v1(system, bank))
+    elif choice == "2":
+        print_result(reconcile_v2(system, bank))
+    else:
+        print("Lựa chọn không hợp lệ.")
+
+
+def benchmark_menu():
+    """Chức năng 4: in bảng thời gian hai giải pháp với n = 1.000, 2.000, 4.000."""
+    print("n | giải pháp 1 (ms) | giải pháp 2 (ms)")
+    prev_v1 = None
+    prev_v2 = None
+    for n, v1_ms, v2_ms in benchmark(SIZES, number=2):
+        v1_text = f"{v1_ms:.1f}"
+        v2_text = f"{v2_ms:.1f}"
+        if prev_v1:
+            v1_text += f" (x{v1_ms / prev_v1:.1f})"
+            v2_text += f" (x{v2_ms / prev_v2:.1f})"
+        print(f"{n} | {v1_text} | {v2_text}")
+        prev_v1, prev_v2 = v1_ms, v2_ms
+
+
+def main():
+    """Vòng lặp menu: đọc lựa chọn 1-5; lựa chọn sai in thông báo và hỏi lại."""
+    system, bank = make_books()
     while True:
-        print_main_menu()
-        choice = input("Chọn chức năng (1-5): ").strip()
-
+        show_menu()
+        try:
+            choice = input("Chọn chức năng (1-5): ").strip()
+        except EOFError:  # hết dữ liệu nhập thì thoát êm
+            break
         if choice == "1":
-            sys_cnt, sys_total = summarize_book(system_book)
-            bank_cnt, bank_total = summarize_book(bank_book)
-            print(f"Hệ thống: {sys_cnt} giao dịch, tổng {format_vnd(sys_total)}")
-            print(f"Ngân hàng: {bank_cnt} giao dịch, tổng {format_vnd(bank_total)}")
-
+            count, total = summary(system)
+            print(f"Hệ thống: {count} giao dịch, tổng {money(total)}")
+            count, total = summary(bank)
+            print(f"Ngân hàng: {count} giao dịch, tổng {money(total)}")
         elif choice == "2":
-            print("1. Sổ hệ thống  2. Sổ ngân hàng")
-            sub = input("Chọn sổ: ").strip()
-            if sub not in ("1", "2"):
-                print("Lựa chọn không hợp lệ.")
-            else:
-                tx_code = input("Mã giao dịch: ")
-                amount_raw = input("Số tiền: ")
-                target_book = system_book if sub == "1" else bank_book
-                _, msg = add_tx(target_book, tx_code, amount_raw)
-                print(msg)
-
+            add_menu(system, bank)
         elif choice == "3":
-            print("1. Giải pháp 1  2. Giải pháp 2")
-            sub = input("Chọn giải pháp: ").strip()
-            if sub == "1":
-                only_sys, only_bank, mismatched = reconcile_v1(system_book, bank_book)
-                for line in format_reconcile_output(only_sys, only_bank, mismatched):
-                    print(line)
-            elif sub == "2":
-                only_sys, only_bank, mismatched = reconcile_v2(system_book, bank_book)
-                for line in format_reconcile_output(only_sys, only_bank, mismatched):
-                    print(line)
-            else:
-                print("Lựa chọn không hợp lệ.")
-
+            reconcile_menu(system, bank)
         elif choice == "4":
-            rows = benchmark()
-            for line in format_benchmark_rows(rows):
-                print(line)
-
+            benchmark_menu()
         elif choice == "5":
             print("Đã lưu biên bản đối soát. Tạm biệt!")
             break
-
         else:
             print("Lựa chọn không hợp lệ, vui lòng nhập số từ 1 đến 5.")
 
 
 if __name__ == "__main__":
-    run_cli()
+    main()

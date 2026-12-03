@@ -1,15 +1,12 @@
-from quet_the import (
-    add_log,
-    benchmark,
-    count_card_swipes,
-    find_peak_hour,
-    get_recent_logs,
-    is_valid_card,
-    make_logs,
-)
+"""Chương trình menu dòng lệnh nhật ký quẹt thẻ Viettel Tower. Chạy: python main.py"""
+from quet_the import make_logs, to_text, latest, add_swipe, count_card, busiest_hour, benchmark
+
+SIZES = (20000, 40000, 80000)
 
 
-def print_main_menu() -> None:
+def show_menu():
+    """Có sẵn. In menu chính."""
+    print()
     print("===== VIETTEL TOWER - NHẬT KÝ QUẸT THẺ =====")
     print("1. Xem các lượt quẹt gần nhất")
     print("2. Ghi lượt quẹt mới")
@@ -18,82 +15,87 @@ def print_main_menu() -> None:
     print("5. Thoát")
 
 
-def parse_positive_int(raw: str) -> int | None:
-    cleaned = raw.strip()
-    if not cleaned.isdigit():
-        return None
-    val = int(cleaned)
-    return val if val > 0 else None
+def latest_menu(logs):
+    """Chức năng 1: hỏi số lượt k (số nguyên dương), in k lượt gần nhất "<i>. <HH:MM> | <mã thẻ>"."""
+    raw = input("Số lượt cần xem: ").strip()
+    if not (raw.isascii() and raw.isdecimal()) or int(raw) <= 0:
+        print("Lỗi: Số lượt phải là số nguyên dương")
+        return
+    for index, (card, minute) in enumerate(latest(logs, int(raw)), start=1):
+        print(f"{index}. {to_text(minute)} | {card}")
 
 
-def format_benchmark_table(rows: list[tuple[int, float, float]]) -> list[str]:
-    lines = ["n | đếm lượt một thẻ (ms) | giờ đông nhất (ms)"]
-    prev_card: float | None = None
-    prev_peak: float | None = None
-    for n, t_card, t_peak in rows:
-        if prev_card is None or prev_peak is None:
-            card_str = f"{t_card:.2f}"
-            peak_str = f"{t_peak:.2f}"
+def add_menu(logs):
+    """Chức năng 2: hỏi mã thẻ, giờ quẹt; in kết quả hoặc "Lỗi: <thông báo>"."""
+    card = input("Mã thẻ: ")
+    time_text = input("Giờ quẹt (HH:MM): ")
+    try:
+        code, minute = add_swipe(logs, card, time_text)
+    except ValueError as error:
+        print(f"Lỗi: {error}")
+        return
+    print(f"Đã ghi lượt {code} lúc {to_text(minute)}. Tổng {len(logs)} lượt.")
+
+
+def search_menu(logs):
+    """Chức năng 3, menu phụ: 1 số lượt của một thẻ, 2 giờ đông nhất."""
+    print("1. Số lượt của một thẻ  2. Giờ đông nhất")
+    choice = input("Chọn tra cứu: ").strip()
+    if choice == "1":
+        card = input("Mã thẻ: ").strip().upper()
+        digits = card[2:]
+        if not (card.startswith("VT") and len(digits) == 4 and digits.isascii() and digits.isdecimal()):
+            print("Lỗi: Mã thẻ phải gồm VT và 4 chữ số")
+            return
+        print(f"Thẻ {card} quẹt {count_card(logs, card)} lượt.")
+    elif choice == "2":
+        hour, total = busiest_hour(logs)
+        if hour is None:
+            print("Nhật ký chưa có lượt quẹt nào.")
         else:
-            ratio_card = (t_card / prev_card) if prev_card > 0 else 0.0
-            ratio_peak = (t_peak / prev_peak) if prev_peak > 0 else 0.0
-            card_str = f"{t_card:.2f} (x{ratio_card:.1f})"
-            peak_str = f"{t_peak:.2f} (x{ratio_peak:.1f})"
-        lines.append(f"{n} | {card_str} | {peak_str}")
-        prev_card, prev_peak = t_card, t_peak
-    return lines
+            print(f"Giờ đông nhất: {hour:02d}:00-{hour:02d}:59 với {total} lượt.")
+    else:
+        print("Lựa chọn không hợp lệ.")
 
 
-def run_cli() -> None:
+def benchmark_menu():
+    """Chức năng 4: in bảng thời gian của hai thao tác với n = 20.000, 40.000, 80.000 và tỉ lệ so với n trước đó."""
+    print("n | đếm lượt một thẻ (ms) | giờ đông nhất (ms)")
+    prev_card = None
+    prev_peak = None
+    for n, card_ms, peak_ms in benchmark(SIZES):
+        card_text = f"{card_ms:.2f}"
+        peak_text = f"{peak_ms:.2f}"
+        if prev_card:
+            card_text += f" (x{card_ms / prev_card:.1f})"
+            peak_text += f" (x{peak_ms / prev_peak:.1f})"
+        print(f"{n} | {card_text} | {peak_text}")
+        prev_card, prev_peak = card_ms, peak_ms
+
+
+def main():
+    """Vòng lặp menu: đọc lựa chọn 1-5; lựa chọn sai in thông báo và hỏi lại."""
     logs = make_logs()
     while True:
-        print_main_menu()
-        choice = input("Chọn chức năng (1-5): ").strip()
-
+        show_menu()
+        try:
+            choice = input("Chọn chức năng (1-5): ").strip()
+        except EOFError:  # hết dữ liệu nhập thì thoát êm
+            break
         if choice == "1":
-            raw_k = input("Số lượt cần xem: ")
-            k = parse_positive_int(raw_k)
-            if k is None:
-                print("Lỗi: Số lượt phải là số nguyên dương")
-            else:
-                for line in get_recent_logs(logs, k):
-                    print(line)
-
+            latest_menu(logs)
         elif choice == "2":
-            card_id = input("Mã thẻ: ")
-            time_str = input("Giờ quẹt (HH:MM): ")
-            _, message = add_log(logs, card_id, time_str)
-            print(message)
-
+            add_menu(logs)
         elif choice == "3":
-            print("1. Số lượt của một thẻ  2. Giờ đông nhất")
-            sub_choice = input("Chọn tra cứu: ").strip()
-            if sub_choice == "1":
-                raw_card = input("Mã thẻ: ")
-                if not is_valid_card(raw_card):
-                    print("Lỗi: Mã thẻ phải gồm VT và 4 chữ số")
-                else:
-                    norm_card = raw_card.strip().upper()
-                    total = count_card_swipes(logs, norm_card)
-                    print(f"Thẻ {norm_card} quẹt {total} lượt.")
-            elif sub_choice == "2":
-                peak_hour, peak_count = find_peak_hour(logs)
-                print(f"Giờ đông nhất: {peak_hour:02d}:00-{peak_hour:02d}:59 với {peak_count} lượt.")
-            else:
-                print("Lựa chọn không hợp lệ.")
-
+            search_menu(logs)
         elif choice == "4":
-            rows = benchmark()
-            for line in format_benchmark_table(rows):
-                print(line)
-
+            benchmark_menu()
         elif choice == "5":
             print("Đã lưu nhật ký. Tạm biệt!")
             break
-
         else:
             print("Lựa chọn không hợp lệ, vui lòng nhập số từ 1 đến 5.")
 
 
 if __name__ == "__main__":
-    run_cli()
+    main()
